@@ -11,7 +11,7 @@ dotnet test test/Lavrox.IPWho.AspNetCore.Tests   # real apps on Kestrel against 
 bash scripts/check-package.sh                    # packs it, installs it into a new app and runs the example
 ```
 
-CI (`.github/workflows/ci.yml`) runs the tests on ASP.NET Core 10 and 11, and the package check with the .NET 10 SDK. It has no API key and makes no calls to api.ipwho.org.
+CI (`.github/workflows/ci.yml`) runs the tests on ASP.NET Core 10 and 11 (built with the newest SDK), and the package check with the .NET 10 SDK. It has no API key and makes no calls to api.ipwho.org.
 
 `test/Lavrox.IPWho.AspNetCore.Tests/reply-91.0.0.1.json` is a reply captured from the live API.
 

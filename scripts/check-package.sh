@@ -12,6 +12,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# CHECK_SDK=10.0 uses the .NET 10 SDK even where a newer one is installed, as for most users.
+if [ -n "${CHECK_SDK:-}" ]; then
+  printf '{"sdk":{"version":"%s.100","rollForward":"latestFeature"}}\n' "$CHECK_SDK" >"$work/global.json"
+fi
+cd "$work"
+echo "SDK $(dotnet --version)"
+
 dotnet pack "$root/src/Lavrox.IPWho.AspNetCore" -c Release -o "$work/feed"
 package=$(ls "$work"/feed/Lavrox.IPWho.AspNetCore.*.nupkg)
 version=$(basename "$package" .nupkg)
