@@ -42,6 +42,17 @@ cat > "$work/app/App.csproj" <<'XML'
   </PropertyGroup>
 </Project>
 XML
+
+# The README's install until the first release: a clone beside the app, referenced as a project.
+clone="$work/ipwho-integration-aspnetcore"
+mkdir -p "$clone/src/Lavrox.IPWho.AspNetCore" "$work/beside"
+cp "$root/README.md" "$clone/"
+cp "$root"/src/Lavrox.IPWho.AspNetCore/*.cs "$root"/src/Lavrox.IPWho.AspNetCore/*.csproj "$clone/src/Lavrox.IPWho.AspNetCore/"
+cp "$work/app/App.csproj" "$work/app/Program.cs" "$work/beside/"
+cd "$work/beside"
+dotnet add App.csproj reference ../ipwho-integration-aspnetcore/src/Lavrox.IPWho.AspNetCore/Lavrox.IPWho.AspNetCore.csproj
+dotnet build -c Release
+
 cd "$work/app"
 dotnet add App.csproj package Lavrox.IPWho.AspNetCore --version "$version" --source "$work/feed"
 dotnet build -c Release

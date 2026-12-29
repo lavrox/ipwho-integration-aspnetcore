@@ -318,7 +318,7 @@ public class WebTests
                 web.MapControllers();
                 web.MapAreaControllerRoute("admin", "admin", "admin/{controller}/{action=Index}");
             });
-        foreach (var path in new[] { "/mvc", "/MVC/", "/mvc/7", "/mvc-action", "/mvc-allow", "/admin/panel", "/Admin/Panel/Index" })
+        foreach (var path in new[] { "/mvc", "/MVC/", "/mvc/7", "/mvc-action", "/mvc-allow", "/mvc-inherited", "/admin/panel", "/Admin/Panel/Index" })
         {
             AssertRefused(await app.Get(German, path));
         }
@@ -477,6 +477,82 @@ public class WebTests
         }
     }
 
+    // --- endpoints that are not built like the others ---
+
+    /// <summary>A published app's manifest, for one file under wwwroot.</summary>
+    private static string Manifest()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ipwho-test-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, """
+            {"Version":1,"ManifestType":"Publish","Endpoints":[{"Route":"docs/price.txt","AssetFile":"docs/price.txt",
+            "Selectors":[],"EndpointProperties":[],"ResponseHeaders":[{"Name":"Content-Type","Value":"text/plain"},
+            {"Name":"ETag","Value":"\"price\""},{"Name":"Content-Length","Value":"18"},
+            {"Name":"Last-Modified","Value":"Mon, 28 Dec 2026 00:00:00 GMT"}]}]}
+            """);
+        return path;
+    }
+
+    [Fact]
+    public async Task RulesWorkOnStaticAssets()
+    {
+        var manifest = Manifest();
+        void Assets(WebApplication web) => web.MapStaticAssets(manifest).BlockCountries("DE");
+
+        await using (var app = await Start(new FakeApi(), routes: Assets))
+        {
+            AssertRefused(await app.Get(German, "/docs/price.txt"));
+            Assert.Contains(Secret, (await app.Get(null, "/docs/price.txt")).Body);
+        }
+
+        // Without the lookup the rule is an error, with or without AddIpwho.
+        foreach (var register in new[] { true, false })
+        {
+            await using var app = await Start(new FakeApi(), routes: Assets, pipeline: _ => { }, register: register);
+            var reply = await app.Get(German, "/docs/price.txt");
+            Assert.Equal(500, reply.Status);
+            Assert.DoesNotContain(Secret, reply.Body);
+        }
+    }
+
+    private static void ShortCircuits(WebApplication web)
+    {
+        web.MapGet("/quick", () => Secret).ShortCircuit();
+        web.MapGet("/quick-guarded", () => Secret).BlockCountries("DE").ShortCircuit();
+    }
+
+    private static void RoutingAfterTheLookup(WebApplication web)
+    {
+        web.UseForwardedHeaders();
+        web.UseIpwho();
+        web.UseRouting();
+    }
+
+    [Fact]
+    public async Task ShortCircuitEndpointsNeedRoutingAfterTheLookup()
+    {
+        // What the README warns about: routing answers them before UseIpwho is reached.
+        await using (var app = await Start(
+            new FakeApi(), options => options.BlockedCountries = ["DE"], ShortCircuits))
+        {
+            Assert.Contains(Secret, (await app.Get(German, "/quick")).Body);
+            var guarded = await app.Get(German, "/quick-guarded");
+            Assert.Equal(500, guarded.Status);
+            Assert.DoesNotContain(Secret, guarded.Body);
+        }
+
+        await using (var app = await Start(
+            new FakeApi(), options => options.BlockedCountries = ["DE"], ShortCircuits, RoutingAfterTheLookup))
+        {
+            AssertRefused(await app.Get(German, "/quick"));
+        }
+
+        await using (var app = await Start(new FakeApi(), routes: ShortCircuits, pipeline: RoutingAfterTheLookup))
+        {
+            AssertRefused(await app.Get(German, "/quick-guarded"));
+            Assert.Contains(Secret, (await app.Get(German, "/quick")).Body);
+        }
+    }
+
     // --- websockets ---
 
     private static void Socket(WebApplication web) =>
@@ -572,6 +648,73 @@ public class WebTests
             () => Start(new FakeApi(), options => options.ApiKey = "secret\nkey"));
         Assert.Contains("can't be sent", error.ToString());
         Assert.DoesNotContain("secret", error.ToString());
+    }
+
+    /// <summary>An app set up from the "Ipwho" section, as an environment variable would fill it.</summary>
+    private static Task<TestApp> FromSection(FakeApi api, Dictionary<string, string?> values, string? json = null) =>
+        Start(api, register: false, setup: builder =>
+        {
+            if (json is not null)
+            {
+                builder.Configuration.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json)));
+            }
+
+            builder.Configuration.AddInMemoryCollection(values);
+            builder.Services.AddIpwho(builder.Configuration.GetSection("Ipwho"), options =>
+            {
+                options.ApiKey = "test-key";
+                options.BackchannelHandler = api;
+            });
+        });
+
+    [Theory]
+    [InlineData("AllowedCountries", "AU,NZ")]
+    [InlineData("BlockedCountries", "FR, de")]
+    public async Task ACountryListWrittenAsOneValueIsSplit(string name, string value)
+    {
+        await using var app = await FromSection(ByAddress(), new() { ["Ipwho:" + name] = value });
+        AssertRefused(await app.Get(German, "/"));
+        Assert.Equal(200, (await app.Get("91.0.0.2", "/")).Status);
+    }
+
+    [Fact]
+    public async Task ASectionMayUseListsAndOtherSettings()
+    {
+        await using var app = await FromSection(
+            new FakeApi(), new(), """{"Ipwho":{"BlockedCountries":["DE"],"RefusalStatusCode":451}}""");
+        AssertRefused(await app.Get(German, "/"), 451);
+    }
+
+    [Theory]
+    [InlineData("empty", "AllowedCountries", "")]
+    [InlineData("two-letter", "BlockedCountries", "DE;FR")]
+    [InlineData("is not a setting", "AllowCountries", "AU")]
+    public async Task AMistakeInTheSectionStopsTheApp(string message, string name, string value)
+    {
+        var error = await Assert.ThrowsAnyAsync<Exception>(
+            () => FromSection(new FakeApi(), new() { ["Ipwho:" + name] = value }));
+        Assert.Contains(message, error.ToString());
+    }
+
+    [Fact]
+    public async Task AListAndOneValueTogetherStopTheApp()
+    {
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => FromSection(
+            new FakeApi(), new() { ["Ipwho:AllowedCountries"] = "NZ" }, """{"Ipwho":{"AllowedCountries":["AU"]}}"""));
+        Assert.Contains("not both", error.ToString());
+    }
+
+    [Theory]
+    [InlineData("AllowedCountries")]
+    [InlineData("BlockedCountries")]
+    public async Task OneValueThatTheBinderIgnoresStopsTheApp(string name)
+    {
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => Start(new FakeApi(), setup: builder =>
+        {
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Ipwho:" + name] = "AU,NZ" });
+            builder.Services.Configure<IpwhoOptions>(builder.Configuration.GetSection("Ipwho"));
+        }));
+        Assert.Contains("as one value", error.ToString());
     }
 
     [Fact]

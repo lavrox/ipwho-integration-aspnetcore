@@ -422,10 +422,37 @@ public class LookupTests
                 },
                 errors);
             await client.LookupAsync(German);
+            await Until(() =>
+            {
+                lock (errors)
+                {
+                    return errors.Count > 0;
+                }
+            });
             var error = Assert.Single(errors);
             Assert.Equal("network_error", error.Code);
             Assert.DoesNotContain("secret-key-123", error.ToString());
         }
+    }
+
+    [Fact]
+    public async Task ASlowErrorHandlerDoesNotHoldWaitingRequests()
+    {
+        var release = new ManualResetEventSlim();
+        var client = Client(options =>
+        {
+            options.BackchannelHandler = Replies(500, "{}");
+            options.OnError = _ =>
+            {
+                release.Wait(TimeSpan.FromSeconds(20));
+                return Task.CompletedTask;
+            };
+        });
+        var clock = Stopwatch.StartNew();
+        var results = await Task.WhenAll(client.LookupAsync(German), client.LookupAsync(German));
+        release.Set();
+        Assert.All(results, info => Assert.Equal("http_500", info.Error));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"waited {clock.Elapsed}");
     }
 
     [Fact]

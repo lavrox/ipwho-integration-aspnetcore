@@ -9,9 +9,12 @@ No dependencies beyond ASP.NET Core. Tested with ASP.NET Core 10 and 11, on Kest
 It is not on NuGet yet. Until the first release, get it from GitHub and reference the project:
 
 ```bash
-git clone https://github.com/lavrox/ipwho-integration-aspnetcore
-dotnet add YourApp.csproj reference ipwho-integration-aspnetcore/src/Lavrox.IPWho.AspNetCore/Lavrox.IPWho.AspNetCore.csproj
+# in your app's project folder; the clone goes beside it, not inside it
+git clone https://github.com/lavrox/ipwho-integration-aspnetcore ../ipwho-integration-aspnetcore
+dotnet add YourApp.csproj reference ../ipwho-integration-aspnetcore/src/Lavrox.IPWho.AspNetCore/Lavrox.IPWho.AspNetCore.csproj
 ```
+
+Keep the clone outside your project folder, or your app compiles the library's files as its own.
 
 ## Set up
 
@@ -85,7 +88,7 @@ app.MapGet("/news", News).BlockCountries(new BlockCountriesAttribute("AQ") { Sta
 app.MapGet("/au", Au).AllowCountries(new AllowCountriesAttribute("AU") { BlockUnknown = true });  // only these
 ```
 
-On a controller or action, use `[BlockCountries("AQ")]` or `[AllowCountries("AU", "NZ")]`, with the same `StatusCode` and `BlockUnknown` settings. Rules on both apply.
+On a controller or action, use `[BlockCountries("AQ")]` or `[AllowCountries("AU", "NZ")]`, with the same `StatusCode` and `BlockUnknown` settings. Rules on a base class, the controller and the action all apply.
 
 For the whole application:
 
@@ -118,10 +121,11 @@ app.UseAuthorization();
 - **The application-wide lists** cover every request that reaches `UseIpwho`: your endpoints, addresses that match nothing, the websocket handshake (a refused visitor gets the refusal and no socket) and static files served after it. Anything answered by middleware placed before it is not covered.
 - **Sign-in callbacks.** `WebApplication` adds authentication at the front of the pipeline by itself, so the callback paths of OpenID Connect, OAuth and similar are answered before `UseIpwho`. To cover them with the application-wide lists, call `app.UseAuthentication()` and `app.UseAuthorization()` yourself, after `app.UseIpwho()`. Endpoint rules never cover them.
 - **Endpoint rules** (`BlockCountries`, `AllowCountries` and the attributes) travel with the endpoint, however the address is spelled. They don't apply to files served by `UseStaticFiles`.
+- **Short-circuit endpoints** (`.ShortCircuit()`, `MapShortCircuit`) are answered by routing itself, which `WebApplication` puts first. The application-wide lists don't cover them, and one with a country rule answers with an error. To cover them, call `app.UseRouting()` after `app.UseIpwho()`. In that order an endpoint rule is checked after any output cache, so don't cache the endpoints you guard.
 - **Caches.** Put `UseIpwho` before an output cache, and after `app.UseRouting()` if you call that yourself. Otherwise a cached page can be sent before the rule is checked.
 - **A rule never passes without the lookup:** if `UseIpwho` is missing, a guarded endpoint answers with an error. One exception: the attribute on a minimal API handler does nothing if you never call `AddIpwho`, so on minimal APIs prefer `.BlockCountries()`.
 - A streaming response is checked once, before it starts.
-- Endpoint rules are tested on minimal APIs and MVC controllers, including areas. Razor Pages, Blazor, SignalR and gRPC are not tested.
+- Endpoint rules are tested on minimal APIs, MVC controllers (including areas) and `MapStaticAssets`. Razor Pages, Blazor, SignalR, gRPC and YARP are not tested.
 
 ## When there is no answer
 
@@ -204,7 +208,17 @@ builder.Services.AddIpwho(options => options.Skip = context => context.Request.P
 | `RefusalStatusCode` | `403` | Status of a refusal by those two lists. |
 | `OnRefused` | a short text | Your own response to a refused visitor. |
 
-Settings can also come from configuration: `builder.Services.Configure<IpwhoOptions>(builder.Configuration.GetSection("Ipwho"));`.
+Settings can also come from configuration. Pass the section to `AddIpwho`:
+
+```csharp
+builder.Services.AddIpwho(builder.Configuration.GetSection("Ipwho"));
+```
+
+```json
+{ "Ipwho": { "BlockedCountries": ["AQ"] } }
+```
+
+As an environment variable, a list can be one value (`Ipwho__BlockedCountries=AQ,BV`) or numbered (`Ipwho__BlockedCountries__0=AQ`). A key that is not a setting stops the app. Don't use `Configure<IpwhoOptions>` for this: .NET ignores a list written as one value.
 
 ## Privacy
 

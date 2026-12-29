@@ -11,10 +11,11 @@ internal interface ICountryRuleMetadata
 
 /// <summary>
 /// Refuses visitors from the listed countries, on an MVC controller or action, or on a minimal
-/// API handler. Rules on the controller and on the action both apply.
+/// API handler. Rules on a base class, the controller and the action all apply.
 /// </summary>
 /// <param name="countries">Two-letter country codes.</param>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true)]
+// AllowMultiple: otherwise a rule on a subclass would replace the base class's rule.
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = true)]
 public sealed class BlockCountriesAttribute(params string[] countries) : Attribute, ICountryRuleMetadata, IAsyncResourceFilter
 {
     private CountryRule? _rule;
@@ -47,7 +48,8 @@ public sealed class BlockCountriesAttribute(params string[] countries) : Attribu
 /// visitors whose country is unknown). Rules on the controller and on the action both apply.
 /// </summary>
 /// <param name="countries">Two-letter country codes, at least one.</param>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true)]
+// AllowMultiple: otherwise a rule on a subclass would replace the base class's rule.
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = true)]
 public sealed class AllowCountriesAttribute(params string[] countries) : Attribute, ICountryRuleMetadata, IAsyncResourceFilter
 {
     private CountryRule? _rule;

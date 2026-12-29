@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Xunit;
 
 namespace Lavrox.IPWho.AspNetCore.Tests;
 
@@ -23,6 +24,17 @@ internal static class Support
 
     internal const string Australia =
         """{"success":true,"data":{"geoLocation":{"countryCode":"AU","country":"Australia","is_in_eu":false}}}""";
+
+    /// <summary>Waits for something done off the request, such as the error handler.</summary>
+    internal static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 500 && !done(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(done());
+    }
 
     internal static HttpResponseMessage Json(int status, string body) =>
         new((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

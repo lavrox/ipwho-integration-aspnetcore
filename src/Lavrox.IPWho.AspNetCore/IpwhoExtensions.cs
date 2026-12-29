@@ -28,12 +28,31 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddSingleton(provider =>
             {
                 var settings = provider.GetRequiredService<IOptions<IpwhoOptions>>().Value;
-                var key = settings.ApiKey ?? provider.GetService<IConfiguration>()?["IPWHO_API_KEY"];
+                var configuration = provider.GetService<IConfiguration>();
+                IpwhoConfiguration.RequireListsAreBound(configuration, settings);
+                var key = settings.ApiKey ?? configuration?["IPWHO_API_KEY"];
                 return new IpwhoClient(settings, key, provider.GetRequiredService<ILogger<IpwhoClient>>());
             });
             services.TryAddEnumerable(ServiceDescriptor.Singleton<MatcherPolicy, IpwhoMatcherPolicy>());
             services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, IpwhoStartupCheck>());
             return services;
+        }
+
+        /// <summary>
+        /// Registers the lookup with settings from a configuration section. A country list may be
+        /// written as a list or as one value such as "AU,NZ" (an environment variable, say). A key
+        /// that is not a setting stops the app.
+        /// </summary>
+        /// <param name="services">The application's services.</param>
+        /// <param name="section">The section, for example <c>builder.Configuration.GetSection("Ipwho")</c>.</param>
+        /// <param name="configure">Settings made in code. They win over the section.</param>
+        /// <returns>The services.</returns>
+        public static IServiceCollection AddIpwho(
+            this IServiceCollection services, IConfiguration section, Action<IpwhoOptions>? configure = null)
+        {
+            ArgumentNullException.ThrowIfNull(section);
+            services.AddOptions<IpwhoOptions>().Configure(options => IpwhoConfiguration.Bind(section, options));
+            return services.AddIpwho(configure);
         }
     }
 }
@@ -95,15 +114,29 @@ namespace Microsoft.AspNetCore.Builder
         private static TBuilder WithCountryRule<TBuilder>(this TBuilder builder, ICountryRuleMetadata rule, object metadata)
             where TBuilder : IEndpointConventionBuilder
         {
-            _ = rule.Rule; // a wrong code stops the app here
+            var countryRule = rule.Rule; // a wrong code stops the app here
             builder.Add(endpoint =>
             {
-                if (endpoint.ApplicationServices.GetService<IpwhoClient>() is null)
+                // MapStaticAssets, MapRazorComponents and YARP build their endpoints with no service
+                // provider, so this only stops the app where the registrations can be seen.
+                if (endpoint.ApplicationServices.GetService<IServiceProviderIsService>() is { } registered
+                    && !registered.IsService(typeof(IpwhoClient)))
                 {
                     throw new InvalidOperationException("ipwho: an endpoint has a country rule. Call services.AddIpwho().");
                 }
 
                 endpoint.Metadata.Add(metadata);
+                // The rule is also part of the endpoint itself, so without the lookup it fails there.
+                if (endpoint.RequestDelegate is { } next)
+                {
+                    endpoint.RequestDelegate = async context =>
+                    {
+                        if (await countryRule.EnforceAsync(context))
+                        {
+                            await next(context);
+                        }
+                    };
+                }
             });
             return builder;
         }

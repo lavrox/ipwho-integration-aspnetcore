@@ -14,6 +14,18 @@ public class GuardedController : ControllerBase
     public string One(string id) => "SECRET";
 }
 
+[BlockCountries("DE")]
+public abstract class GuardedBaseController : ControllerBase
+{
+}
+
+[BlockCountries("FR")]
+public class InheritingController : GuardedBaseController
+{
+    [HttpGet("/mvc-inherited")]
+    public string Index() => "SECRET";
+}
+
 public class OpenController : ControllerBase
 {
     [HttpGet("/mvc-open")]

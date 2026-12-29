@@ -205,12 +205,12 @@ public sealed class IpwhoClient : IDisposable
                 entry.Pending = null;
             }
 
-            if (outcome.Error is not null)
-            {
-                Report(outcome.Error);
-            }
-
+            // Waiting requests go on first: a slow error handler must not hold them.
             pending.SetResult(result);
+            if (outcome.Error is { } error)
+            {
+                _ = Task.Run(() => Report(error));
+            }
         }
     }
 
