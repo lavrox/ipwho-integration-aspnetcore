@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Packs the library, installs it into a new web app from a local folder, as a user would,
+# and runs the example. No public address is sent, so the API is never called.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+pid=
+cleanup() {
+  if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+dotnet pack "$root/src/Lavrox.IPWho.AspNetCore" -c Release -o "$work/feed"
+package=$(ls "$work"/feed/Lavrox.IPWho.AspNetCore.*.nupkg)
+version=$(basename "$package" .nupkg)
+version=${version#Lavrox.IPWho.AspNetCore.}
+
+contents=$(unzip -Z1 "$package")
+for file in README.md lib/net10.0/Lavrox.IPWho.AspNetCore.dll lib/net10.0/Lavrox.IPWho.AspNetCore.xml; do
+  grep -qx "$file" <<<"$contents" || { echo "missing from the package: $file"; exit 1; }
+done
+unzip -p "$package" Lavrox.IPWho.AspNetCore.nuspec
+
+export NUGET_PACKAGES="$work/packages"
+mkdir "$work/app"
+cp "$root/example/Program.cs" "$work/app/"
+cat > "$work/app/App.csproj" <<'XML'
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
+XML
+cd "$work/app"
+dotnet add App.csproj package Lavrox.IPWho.AspNetCore --version "$version" --source "$work/feed"
+dotnet build -c Release
+
+# Without a key the app must not start.
+if env -u IPWHO_API_KEY timeout 60 dotnet bin/Release/net10.0/App.dll --urls http://127.0.0.1:5081 >no-key.log 2>&1; then
+  echo "started without a key"; exit 1
+fi
+grep -q "set IPWHO_API_KEY" no-key.log || { cat no-key.log; exit 1; }
+
+IPWHO_API_KEY=not-a-real-key dotnet bin/Release/net10.0/App.dll --urls http://127.0.0.1:5080 >app.log 2>&1 &
+pid=$!
+home=$(curl -sS --fail --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:5080/) || { cat app.log; exit 1; }
+echo "$home"
+grep -q '"error":"no_public_ip"' <<<"$home" || { echo "unexpected reply"; cat app.log; exit 1; }
+shop=$(curl -sS --fail -H 'X-Forwarded-For: 10.1.2.3' http://127.0.0.1:5080/shop)
+[ "$shop" = "Shop open" ] || { echo "unexpected reply: $shop"; cat app.log; exit 1; }
+echo "package check passed"
