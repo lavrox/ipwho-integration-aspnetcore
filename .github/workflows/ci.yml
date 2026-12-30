@@ -1,0 +1,30 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      # A real ASP.NET Core app against a stand-in API. No API key, no calls to ipwho.org.
+      - run: dotnet test test/Lavrox.IPWho.AspNetCore.Tests
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # Packs the package, installs it into a new web app and runs the example.
+      - run: bash scripts/check-package.sh
+        env:
+          CHECK_SDK: '10.0'

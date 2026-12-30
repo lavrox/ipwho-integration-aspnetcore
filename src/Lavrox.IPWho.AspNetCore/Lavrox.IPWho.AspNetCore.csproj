@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Lavrox.IPWho.AspNetCore</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Lavrox</Authors>
+    <Company>Lavrox</Company>
+    <Description>ASP.NET Core middleware for the IPWho.org IP geolocation API (https://www.ipwho.org): the visitor's country, currency, time zone and VPN/Tor flags on each request, with country block and allow lists.</Description>
+    <PackageTags>lavrox;ipwho;geoip;ip-geolocation;aspnetcore;middleware;country-blocking;geoblocking;vpn-detection</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://www.ipwho.org</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/lavrox/ipwho-integration-aspnetcore</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lavrox.IPWho.AspNetCore.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>
